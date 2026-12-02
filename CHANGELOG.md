@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-02
+
 ### Added
 
 - `--plot-only`: write only `<prefix>.alignments_overview.pdf` from `--paf`, without `--fasta` (default prefix: the PAF file name). Prints the mapping summary, writes no FASTA/CSV/TSV, exits 1 if no PDF could be written. For grit's fastga step.
