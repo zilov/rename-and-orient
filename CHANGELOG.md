@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `--plot-only`: write only `<prefix>.alignments_overview.pdf` from `--paf`, without `--fasta` (default prefix: the PAF file name). Prints the mapping summary, writes no FASTA/CSV/TSV, exits 1 if no PDF could be written. For grit's fastga step.
+
 ### Fixed
 
 - PAF mode no longer drops non-numeric reference names (`chr_1A`, `chr_7A`, ...) silently: the query with the longest alignment to such a target is renamed to `<output-prefix><name>` (`SUPER_1A`) and reverse-complemented if needed; other queries on the same target keep their own names, with a warning. Numeric conflict handling is unchanged.

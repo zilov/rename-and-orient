@@ -14,7 +14,7 @@ from .assignments import (
 )
 from .fasta import FastaIndex, calculate_genome_length, index_fasta, write_fasta
 from .mapping_table import load_mapping_table_assignments
-from .models import FinalChromosomeAssignment, UnlocMapping
+from .models import FinalChromosomeAssignment, PAFRecord, UnlocMapping
 from .paf import filter_paf_records, parse_paf, validate_paf_fasta_consistency
 from .plotting import MissingPlotDependency, plot_alignments_overview
 from .report import (
@@ -99,9 +99,9 @@ def parse_args() -> argparse.Namespace:
 
     parser.add_argument(
         "--fasta", "-f",
-        required=True,
         type=Path,
-        help="Input FASTA file (can be gzipped)"
+        default=None,
+        help="Input FASTA file (can be gzipped); required unless --plot-only"
     )
 
     source_group = parser.add_mutually_exclusive_group(required=True)
@@ -174,6 +174,14 @@ def parse_args() -> argparse.Namespace:
              "page 2 after the orientation decision. Requires matplotlib."
     )
 
+    parser.add_argument(
+        "--plot-only",
+        action="store_true",
+        default=False,
+        help="Only write the alignment overview PDF from --paf (no --fasta needed, "
+             "no FASTA/CSV/TSV written). Exits 1 if no PDF could be written."
+    )
+
     verbosity = parser.add_mutually_exclusive_group()
     verbosity.add_argument(
         "--verbose",
@@ -197,7 +205,11 @@ def parse_args() -> argparse.Namespace:
 
     args = parser.parse_args()
 
-    if not args.fasta.exists():
+    if args.plot_only and args.paf is None:
+        parser.error("--plot-only needs --paf")
+    if args.fasta is None and not args.plot_only:
+        parser.error("--fasta is required")
+    if args.fasta is not None and not args.fasta.exists():
         parser.error(f"FASTA file not found: {args.fasta}")
     if args.mapping_table is not None and not args.mapping_table.exists():
         parser.error(f"Mapping table not found: {args.mapping_table}")
@@ -205,7 +217,7 @@ def parse_args() -> argparse.Namespace:
         parser.error(f"--min-coverage must be between 0 and 1, got {args.min_coverage}")
 
     if args.output_prefix is None:
-        args.output_prefix = args.fasta.stem
+        args.output_prefix = (args.fasta or args.paf).stem
 
     return args
 
@@ -277,7 +289,7 @@ def main() -> None:
     _setup_logging(args.verbose, args.quiet, args.log_file)
     try:
         _run(args)
-    except (GenomeLengthMismatchError, ValueError) as exc:
+    except (GenomeLengthMismatchError, ValueError, MissingPlotDependency) as exc:
         logger.error("%s", exc)
         sys.exit(1)
 
@@ -307,10 +319,64 @@ def _run(args: argparse.Namespace) -> None:
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
+    if args.plot_only:
+        _plot_only(args, qpfx)
+        return
+
     logger.info("Reading FASTA file: %s", args.fasta)
     with index_fasta(args.fasta) as sequences:
         logger.info("Found %d sequences", len(sequences))
         _run_with_index(args, sequences, qpfx, opfx)
+
+
+def _load_paf(
+    args: argparse.Namespace, qpfx: str
+) -> tuple[list[PAFRecord], list[PAFRecord], str]:
+    """Parse --paf and keep query-chromosome -> reference-chromosome records.
+
+    Args:
+        args: Parsed command-line arguments.
+        qpfx: Input chromosome prefix.
+
+    Returns:
+        All records, filtered records and the reference prefix.
+    """
+    logger.info("Parsing PAF file: %s", args.paf)
+    paf_records = parse_paf(args.paf)
+    logger.info("Found %d alignment records", len(paf_records))
+
+    ref_prefix_arg = args.reference_chromosome_prefix
+    filtered_records, ref_prefix = filter_paf_records(paf_records, qpfx, ref_prefix_arg)
+    label = "provided" if ref_prefix_arg else "auto-detected"
+    logger.info("Reference prefix (%s): '%s'", label, ref_prefix)
+    logger.info(
+        "After filtering (%s* -> %s*): %d records", qpfx, ref_prefix, len(filtered_records)
+    )
+    return paf_records, filtered_records, ref_prefix
+
+
+def _plot_only(args: argparse.Namespace, qpfx: str) -> None:
+    """Write only the alignment overview PDF from --paf (no FASTA involved).
+
+    Args:
+        args: Parsed command-line arguments.
+        qpfx: Input chromosome prefix.
+
+    Raises:
+        ValueError: If there is nothing to plot.
+        MissingPlotDependency: If matplotlib is not installed.
+    """
+    if args.fasta is not None:
+        logger.warning("--fasta is ignored in --plot-only mode")
+    _, filtered_records, ref_prefix = _load_paf(args, qpfx)
+    mappings = build_chromosome_mappings(filtered_records, args.min_coverage, ref_prefix)
+    logger.info("Successfully mapped %d chromosomes", len(mappings))
+    print(format_mapping_summary(mappings))
+    pdf = args.output_dir / f"{args.output_prefix}.alignments_overview.pdf"
+    if plot_alignments_overview(filtered_records, mappings, pdf) is None:
+        raise ValueError(
+            f"No alignments to plot (min coverage {args.min_coverage}); no PDF written"
+        )
 
 
 def _run_with_index(
@@ -342,17 +408,7 @@ def _run_with_index(
         return
 
     # --- Mode B: full PAF-based alignment ---
-    logger.info("Parsing PAF file: %s", args.paf)
-    paf_records = parse_paf(args.paf)
-    logger.info("Found %d alignment records", len(paf_records))
-
-    ref_prefix_arg = args.reference_chromosome_prefix
-    filtered_records, ref_prefix = filter_paf_records(paf_records, qpfx, ref_prefix_arg)
-    label = "provided" if ref_prefix_arg else "auto-detected"
-    logger.info("Reference prefix (%s): '%s'", label, ref_prefix)
-    logger.info(
-        "After filtering (%s* -> %s*): %d records", qpfx, ref_prefix, len(filtered_records)
-    )
+    paf_records, filtered_records, ref_prefix = _load_paf(args, qpfx)
 
     logger.info("Validating PAF/FASTA consistency...")
     is_valid, in_paf_not_fasta, in_fasta_not_paf = validate_paf_fasta_consistency(
