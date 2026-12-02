@@ -2,20 +2,20 @@
 import argparse
 import logging
 import sys
-from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
 
 from .alignment import build_chromosome_mappings
 from .assignments import (
     build_unloc_mappings,
+    check_unique_names,
     resolve_chromosome_assignments,
     sort_assignments_for_output,
 )
 from .fasta import FastaIndex, calculate_genome_length, index_fasta, write_fasta
 from .mapping_table import load_mapping_table_assignments
-from .models import FinalChromosomeAssignment, PAFRecord, UnlocMapping
-from .paf import filter_paf_records, parse_paf, validate_paf_fasta_consistency
+from .models import FinalChromosomeAssignment, UnlocMapping
+from .paf import load_paf, validate_paf_fasta_consistency
 from .plotting import MissingPlotDependency, plot_alignments_overview
 from .report import (
     format_assignment_table,
@@ -246,18 +246,9 @@ def _write_and_validate(
     """
     print(format_assignment_table(sorted_assignments))
 
-    # Unloc names follow their parents and pass-through names are unique in the input.
-    counts = Counter(a.new_name for a in sorted_assignments)
-    duplicates = [
-        f"{name} <- {', '.join(a.original_name for a in sorted_assignments if a.new_name == name)}"
-        for name, n in counts.items() if n > 1
-    ]
-    if duplicates:
-        msg = f"Duplicate output names, no FASTA/CSV written: {'; '.join(duplicates)}"
-        if mapping_tsv_path:
-            msg += (f". Fix renamed_to in {mapping_tsv_path} and rerun with "
-                    f"--mapping-table {mapping_tsv_path} on the same FASTA")
-        raise ValueError(msg)
+    hint = (f"Fix renamed_to in {mapping_tsv_path} and rerun with "
+            f"--mapping-table {mapping_tsv_path} on the same FASTA") if mapping_tsv_path else ""
+    check_unique_names(sorted_assignments, hint)
 
     fasta_out = args.output_dir / f"{args.output_prefix}.fa"
     csv_out = args.output_dir / f"{args.output_prefix}.chromosome.list.csv"
@@ -329,32 +320,6 @@ def _run(args: argparse.Namespace) -> None:
         _run_with_index(args, sequences, qpfx, opfx)
 
 
-def _load_paf(
-    args: argparse.Namespace, qpfx: str
-) -> tuple[list[PAFRecord], list[PAFRecord], str]:
-    """Parse --paf and keep query-chromosome -> reference-chromosome records.
-
-    Args:
-        args: Parsed command-line arguments.
-        qpfx: Input chromosome prefix.
-
-    Returns:
-        All records, filtered records and the reference prefix.
-    """
-    logger.info("Parsing PAF file: %s", args.paf)
-    paf_records = parse_paf(args.paf)
-    logger.info("Found %d alignment records", len(paf_records))
-
-    ref_prefix_arg = args.reference_chromosome_prefix
-    filtered_records, ref_prefix = filter_paf_records(paf_records, qpfx, ref_prefix_arg)
-    label = "provided" if ref_prefix_arg else "auto-detected"
-    logger.info("Reference prefix (%s): '%s'", label, ref_prefix)
-    logger.info(
-        "After filtering (%s* -> %s*): %d records", qpfx, ref_prefix, len(filtered_records)
-    )
-    return paf_records, filtered_records, ref_prefix
-
-
 def _plot_only(args: argparse.Namespace, qpfx: str) -> None:
     """Write only the alignment overview PDF from --paf (no FASTA involved).
 
@@ -366,11 +331,8 @@ def _plot_only(args: argparse.Namespace, qpfx: str) -> None:
         ValueError: If there is nothing to plot.
         MissingPlotDependency: If matplotlib is not installed.
     """
-    if args.fasta is not None:
-        logger.warning("--fasta is ignored in --plot-only mode")
-    _, filtered_records, ref_prefix = _load_paf(args, qpfx)
+    _, filtered_records, ref_prefix = load_paf(args.paf, qpfx, args.reference_chromosome_prefix)
     mappings = build_chromosome_mappings(filtered_records, args.min_coverage, ref_prefix)
-    logger.info("Successfully mapped %d chromosomes", len(mappings))
     print(format_mapping_summary(mappings))
     pdf = args.output_dir / f"{args.output_prefix}.alignments_overview.pdf"
     if plot_alignments_overview(filtered_records, mappings, pdf) is None:
@@ -408,7 +370,9 @@ def _run_with_index(
         return
 
     # --- Mode B: full PAF-based alignment ---
-    paf_records, filtered_records, ref_prefix = _load_paf(args, qpfx)
+    paf_records, filtered_records, ref_prefix = load_paf(
+        args.paf, qpfx, args.reference_chromosome_prefix
+    )
 
     logger.info("Validating PAF/FASTA consistency...")
     is_valid, in_paf_not_fasta, in_fasta_not_paf = validate_paf_fasta_consistency(

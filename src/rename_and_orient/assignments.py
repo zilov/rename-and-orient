@@ -10,7 +10,7 @@ Two similar-looking models are involved:
   mappings (conflicts, sex chromosomes, haplotype tags) and used for writing files.
 """
 import logging
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection
 
 from .models import ChromosomeMapping, FinalChromosomeAssignment, UnlocMapping
@@ -249,6 +249,26 @@ def sort_assignments_for_output(
     sex_chrs.sort(key=lambda x: x.new_suffix)
 
     return autosomes + sex_chrs
+
+
+def check_unique_names(assignments: list[FinalChromosomeAssignment], hint: str = "") -> None:
+    """Raise ValueError if two assignments share a new_name.
+
+    Unloc names follow their parents and pass-through names are unique in the input,
+    so chromosome names are the only place a clash can appear.
+
+    Args:
+        assignments: Final chromosome assignments.
+        hint: Appended to the error message (what the curator should do).
+    """
+    counts = Counter(a.new_name for a in assignments)
+    duplicates = [
+        f"{name} <- {', '.join(a.original_name for a in assignments if a.new_name == name)}"
+        for name, n in counts.items() if n > 1
+    ]
+    if duplicates:
+        msg = f"Duplicate output names, no FASTA/CSV written: {'; '.join(duplicates)}"
+        raise ValueError(f"{msg}. {hint}" if hint else msg)
 
 
 def build_unloc_mappings(

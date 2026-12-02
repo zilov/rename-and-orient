@@ -18,15 +18,19 @@ No runtime dependencies (stdlib only); `matplotlib` is the optional `plots` extr
 
 ## Flow
 
-Two modes, both end in `cli._write_and_validate` (FASTA + chromosome list + genome-length check):
+Two modes, both end in `cli._write_and_validate` (`assignments.check_unique_names`, then FASTA +
+chromosome list + genome-length check):
 
-- **PAF mode:** `paf.parse_paf` → `detect_reference_prefix` / `filter_paf_records` →
+- **PAF mode:** `paf.load_paf` (parse, detect reference prefix, filter) →
   `alignment.build_chromosome_mappings` (best target by merged aligned length, orientation by
   `orientation.needs_reverse_complement_by_correlation`) → `assignments.resolve_chromosome_assignments`
   (conflicts, sex chromosomes, reserved numbers) → `report.save_mapping_tsv` (written before the FASTA).
 - **`--mapping-table` mode:** `mapping_table.load_mapping_table_assignments` reads `query`,
   `renamed_to`, `needs_reverse_complement` from a TSV (the PAF-mode `mapping.tsv` or a curator's
   hand-written one). Names in `renamed_to` are taken as written; only listed scaffolds change.
+
+`--plot-only` (for grit's fastga step) stops after `build_chromosome_mappings`: no FASTA is read,
+only `plotting.plot_alignments_overview` writes the PDF (`cli._plot_only`).
 
 Two models, easy to confuse (`models.py`): `ChromosomeMapping` is the raw alignment result,
 `FinalChromosomeAssignment` is the naming decision used for writing. `new_suffix` always holds the bare

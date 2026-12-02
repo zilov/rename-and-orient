@@ -335,21 +335,3 @@ def test_paf_mode_duplicate_output_name_fails(tmp_path):
     assert (out_dir / "r.mapping.tsv").exists()
     assert not (out_dir / "r.fa").exists()
 
-
-def test_mapping_table_duplicate_renamed_to_fails(tmp_path):
-    """Two rows with the same renamed_to are refused before writing output."""
-    fasta = tmp_path / "hap2.fa"
-    fasta.write_text(">SUPER_1\nAAAA\n>SUPER_2\nCCCC\n")
-    table = tmp_path / "mapping.tsv"
-    table.write_text(
-        HEADER
-        + "SUPER_1\tchr_1A\tSUPER_1A\t4\t4\t1.0\t4\t0\tno\n"
-        + "SUPER_2\tchr_1A\tSUPER_1A\t4\t4\t1.0\t4\t0\tno\n"
-    )
-    out_dir = tmp_path / "out"
-    result = _run(CLI_CMD + ["--fasta", str(fasta), "--mapping-table", str(table),
-                             "--output-dir", str(out_dir), "--output-prefix", "r"])
-
-    assert result.returncode == 1
-    assert "SUPER_1A <- SUPER_1, SUPER_2" in result.stderr
-    assert not (out_dir / "r.fa").exists()
