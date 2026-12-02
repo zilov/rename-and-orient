@@ -2,6 +2,7 @@
 import argparse
 import logging
 import sys
+from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
 
@@ -228,9 +229,23 @@ def _write_and_validate(
         mapping_tsv_path: Path of the mapping summary TSV, if one was written.
 
     Raises:
+        ValueError: If two sequences would get the same output name.
         GenomeLengthMismatchError: If the output genome length differs from the input.
     """
     print(format_assignment_table(sorted_assignments))
+
+    # Unloc names follow their parents and pass-through names are unique in the input.
+    counts = Counter(a.new_name for a in sorted_assignments)
+    duplicates = [
+        f"{name} <- {', '.join(a.original_name for a in sorted_assignments if a.new_name == name)}"
+        for name, n in counts.items() if n > 1
+    ]
+    if duplicates:
+        msg = f"Duplicate output names, no FASTA/CSV written: {'; '.join(duplicates)}"
+        if mapping_tsv_path:
+            msg += (f". Fix renamed_to in {mapping_tsv_path} and rerun with "
+                    f"--mapping-table {mapping_tsv_path} on the same FASTA")
+        raise ValueError(msg)
 
     fasta_out = args.output_dir / f"{args.output_prefix}.fa"
     csv_out = args.output_dir / f"{args.output_prefix}.chromosome.list.csv"

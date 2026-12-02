@@ -16,6 +16,7 @@ from collections.abc import Collection
 from .models import ChromosomeMapping, FinalChromosomeAssignment, UnlocMapping
 from .names import (
     _HAP_SUFFIX_RE,
+    _natural_key,
     extract_chromosome_suffix,
     is_autosome_suffix,
     is_sex_chromosome_suffix,
@@ -106,6 +107,7 @@ def resolve_chromosome_assignments(
         assignments.append(assignment)
 
     target_to_autosomes = defaultdict(list)
+    target_to_named = defaultdict(list)
     autosomes_to_sex_target = []
 
     for m in autosome_mappings:
@@ -120,6 +122,9 @@ def resolve_chromosome_assignments(
         elif is_autosome_suffix(target_suffix):
             target_num = int(target_suffix)
             target_to_autosomes[target_num].append((m, m.total_alignment_length))
+        else:
+            # Non-numeric reference names (chr_1A, chr_7A): matched by name, see below
+            target_to_named[target_suffix].append(m)
 
     assigned_numbers = set()
     autosome_assignments = []
@@ -186,6 +191,30 @@ def resolve_chromosome_assignments(
         )
         assignments.append(assignment)
 
+    # Named targets: the longest alignment takes the name, the rest keep their own
+    # (max+1 is meaningless here). A clash with a kept name fails later in the CLI.
+    for target_suffix, candidates in target_to_named.items():
+        candidates.sort(key=lambda m: m.total_alignment_length, reverse=True)
+        for i, m in enumerate(candidates):
+            hap_match = _HAP_SUFFIX_RE.search(m.query_name)
+            hap_str = hap_match.group(0) if hap_match else ""
+            suffix = target_suffix
+            if i > 0:
+                suffix = strip_hap_suffix(
+                    extract_chromosome_suffix(m.query_name, query_chromosome_prefix)
+                )
+                logger.warning(
+                    "Conflict: %s lost to %s for %s, keeping its name",
+                    m.query_name, candidates[0].query_name, m.target_name,
+                )
+            assignments.append(FinalChromosomeAssignment(
+                original_name=m.query_name,
+                new_name=f"{output_prefix}{suffix}{hap_str}",
+                new_suffix=suffix,
+                needs_reverse_complement=m.needs_reverse_complement,
+                is_sex_chromosome=False
+            ))
+
     for name in unmapped_names:
         suffix = extract_chromosome_suffix(name, query_chromosome_prefix)
         bare_suffix = strip_hap_suffix(suffix)
@@ -205,7 +234,7 @@ def resolve_chromosome_assignments(
 def sort_assignments_for_output(
     assignments: list[FinalChromosomeAssignment]
 ) -> list[FinalChromosomeAssignment]:
-    """Sort assignments for output: autosomes by number, then sex chromosomes alphabetically.
+    """Sort assignments for output: autosomes naturally (2, 10, 10A), then sex chromosomes.
 
     Args:
         assignments: List of FinalChromosomeAssignment
@@ -216,10 +245,7 @@ def sort_assignments_for_output(
     autosomes = [a for a in assignments if not a.is_sex_chromosome]
     sex_chrs = [a for a in assignments if a.is_sex_chromosome]
 
-    # non-numeric suffixes (1A, MT) sort after numeric ones instead of crashing
-    autosomes.sort(
-        key=lambda x: (0, int(x.new_suffix)) if x.new_suffix.isdigit() else (1, x.new_suffix)
-    )
+    autosomes.sort(key=lambda x: _natural_key(x.new_suffix))
     sex_chrs.sort(key=lambda x: x.new_suffix)
 
     return autosomes + sex_chrs

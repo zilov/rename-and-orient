@@ -280,3 +280,76 @@ def test_malformed_paf_reported_without_traceback(fasta_file, tmp_path):
     ])
     assert result.returncode == 1
     assert "Traceback" not in result.stderr
+
+
+def _named_ref_inputs(tmp_path, extra_fasta=""):
+    """Two scaffolds on non-numeric reference names chr_1A / chr_2A (SUPER_2 reversed)."""
+    fasta = tmp_path / "asm.fa"
+    fasta.write_text(">SUPER_1\nAAAAACCCCC\n>SUPER_2\nAAAAACCCCC\n" + extra_fasta)
+    paf = tmp_path / "asm.paf"
+    paf.write_text(
+        "SUPER_1\t10\t0\t10\t+\tchr_2A\t10\t0\t10\t10\t10\t60\n"
+        "SUPER_2\t10\t0\t10\t-\tchr_1A\t10\t0\t10\t10\t10\t60\n"
+    )
+    return fasta, paf
+
+
+def test_paf_mode_non_numeric_reference_names(tmp_path):
+    """chr_1A / chr_2A targets are renamed and RC'd instead of silently dropped."""
+    fasta, paf = _named_ref_inputs(tmp_path)
+    out_dir = tmp_path / "out"
+    result = _run(CLI_CMD + ["--fasta", str(fasta), "--paf", str(paf),
+                             "--output-dir", str(out_dir), "--output-prefix", "r"])
+
+    assert result.returncode == 0, result.stderr
+    assert (out_dir / "r.fa").read_text().split() == [
+        ">SUPER_1A", "GGGGGTTTTT", ">SUPER_2A", "AAAAACCCCC",
+    ]
+    assert (out_dir / "r.chromosome.list.csv").read_text() == (
+        "SUPER_1A,1A,yes\nSUPER_2A,2A,yes\n"
+    )
+
+
+def test_paf_mode_duplicate_output_name_fails(tmp_path):
+    """Two queries on chr_1A: loser keeps its name; an unmapped SUPER_1A then clashes."""
+    paf = tmp_path / "split.paf"
+    paf.write_text(
+        "SUPER_1\t10\t0\t6\t+\tchr_1A\t10\t0\t6\t6\t6\t60\n"
+        "SUPER_2\t10\t0\t10\t-\tchr_1A\t10\t0\t10\t10\t10\t60\n"
+    )
+    out_dir = tmp_path / "out"
+    args = ["--paf", str(paf), "--output-dir", str(out_dir), "--output-prefix", "r"]
+
+    fasta, _ = _named_ref_inputs(tmp_path)
+    result = _run(CLI_CMD + ["--fasta", str(fasta)] + args)
+    assert result.returncode == 0, result.stderr
+    assert ">SUPER_1\n" in (out_dir / "r.fa").read_text()
+    assert "lost to SUPER_2" in result.stderr
+
+    (out_dir / "r.fa").unlink()
+    fasta, _ = _named_ref_inputs(tmp_path, ">SUPER_1A\nGGGG\n")
+    result = _run(CLI_CMD + ["--fasta", str(fasta)] + args)
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    assert "SUPER_1A <- " in result.stderr and "--mapping-table" in result.stderr
+    assert (out_dir / "r.mapping.tsv").exists()
+    assert not (out_dir / "r.fa").exists()
+
+
+def test_mapping_table_duplicate_renamed_to_fails(tmp_path):
+    """Two rows with the same renamed_to are refused before writing output."""
+    fasta = tmp_path / "hap2.fa"
+    fasta.write_text(">SUPER_1\nAAAA\n>SUPER_2\nCCCC\n")
+    table = tmp_path / "mapping.tsv"
+    table.write_text(
+        HEADER
+        + "SUPER_1\tchr_1A\tSUPER_1A\t4\t4\t1.0\t4\t0\tno\n"
+        + "SUPER_2\tchr_1A\tSUPER_1A\t4\t4\t1.0\t4\t0\tno\n"
+    )
+    out_dir = tmp_path / "out"
+    result = _run(CLI_CMD + ["--fasta", str(fasta), "--mapping-table", str(table),
+                             "--output-dir", str(out_dir), "--output-prefix", "r"])
+
+    assert result.returncode == 1
+    assert "SUPER_1A <- SUPER_1, SUPER_2" in result.stderr
+    assert not (out_dir / "r.fa").exists()

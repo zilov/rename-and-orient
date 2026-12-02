@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 
 from .models import ChromosomeMapping, FinalChromosomeAssignment, UnlocMapping
-from .names import _unloc_output_name, group_unlocs_by_parent, natural_sort_key
+from .names import _natural_key, _unloc_output_name, group_unlocs_by_parent
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,7 @@ def format_mapping_summary(mappings: list[ChromosomeMapping]) -> str:
         f"{'Query':<15} {'Target':<10} {'Coverage':>10} {'Plus':>12} {'Minus':>12} {'RC?':>5}",
         "-" * 80,
     ]
-    for m in sorted(mappings, key=lambda x: natural_sort_key(x.target_name, "chr_")):
+    for m in sorted(mappings, key=lambda x: _natural_key(x.target_name)):
         lines.append(
             f"{m.query_name:<15} {m.target_name:<10} {m.coverage:>9.1%} "
             f"{m.plus_strand_length:>12,} {m.minus_strand_length:>12,} "
@@ -74,7 +74,7 @@ def save_mapping_tsv(
         f.write("query\ttarget\trenamed_to\tquery_length\talignment_length\tcoverage\t"
                 "plus_strand\tminus_strand\tneeds_reverse_complement\n")
 
-        for m in sorted(mappings, key=lambda x: natural_sort_key(x.target_name, "chr_")):
+        for m in sorted(mappings, key=lambda x: _natural_key(x.target_name)):
             renamed_to = rename_lookup.get(m.query_name, m.query_name)
             f.write(f"{m.query_name}\t{m.target_name}\t{renamed_to}\t{m.query_length}\t"
                     f"{m.total_alignment_length}\t{m.coverage:.4f}\t"

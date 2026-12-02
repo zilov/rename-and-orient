@@ -6,6 +6,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- PAF mode no longer drops non-numeric reference names (`chr_1A`, `chr_7A`, ...) silently: the query with the longest alignment to such a target is renamed to `<output-prefix><name>` (`SUPER_1A`) and reverse-complemented if needed; other queries on the same target keep their own names, with a warning. Numeric conflict handling is unchanged.
+
+### Changed
+
+- Duplicate output names now stop the run (both PAF and `--mapping-table` mode) with a `ValueError` listing each name and the sequences claiming it (exit code 1); no FASTA/CSV is written. In PAF mode the message points to the already written `mapping.tsv`: fix `renamed_to` and rerun with `--mapping-table`.
+- Chromosomes are sorted naturally in the output FASTA/CSV (`1`, `1A`, `2`, `10`, `10A` instead of all non-numeric suffixes after the numeric ones).
+- `names.natural_sort_key` was replaced by `names._natural_key` (moved from `plotting`), also used for the mapping summary and `mapping.tsv` order.
+
 ## [1.3.0] - 2026-11-16
 
 ### Changed

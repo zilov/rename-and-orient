@@ -6,14 +6,13 @@ this module and calling :func:`prepare_plot_data` work without it.
 """
 import logging
 import math
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .models import ChromosomeMapping, PAFRecord
-from .names import is_unloc_contig
+from .names import _natural_key, is_unloc_contig
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
@@ -115,11 +114,6 @@ def _import_figure() -> "type[Figure]":
             "Install with: pip install matplotlib"
         ) from exc
     return Figure
-
-
-def _natural_key(name: str) -> list[object]:
-    """Sort key that orders embedded integers numerically (chr_2 before chr_10)."""
-    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
 
 
 def _draw_panel(ax, data: PlotData, after: bool) -> None:  # type: ignore[no-untyped-def]

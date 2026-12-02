@@ -10,6 +10,8 @@ Developed for genome curation workflows in the [Darwin Tree of Life](https://www
 - Reverse-complements chromosomes to match reference orientation (Pearson correlation method)
 - Handles sex chromosomes (W, Z, X, Y, Z1/Z2, etc.), unlocalized contigs (`_unloc_`), and HAP-suffixed scaffolds
 - Resolves assignment conflicts (multiple query chromosomes mapping to the same target)
+- Non-numeric reference names (`chr_1A`, `chr_7A`, ...): the scaffold with the longest alignment gets the reference name (`SUPER_1A`); other scaffolds on the same target keep their own names, with a warning
+- Refuses to write output when two sequences would get the same name (see [Name collisions](#name-collisions))
 - `--mapping-table` mode: rename a second haplotype using the mapping produced from the first (no re-alignment needed)
 - Optional alignment scatter plots (`--plot-alignments`, requires matplotlib)
 
@@ -68,6 +70,16 @@ Haplotype-tagged names are supported: `SUPER_25_HAP1 -> SUPER_21_HAP1` works,
 and the `_HAPn` tag is preserved in the output even for scaffolds that are not
 in the table (`SUPER_1_HAP1` stays `SUPER_1_HAP1`, its unlocs become
 `SUPER_21_unloc_1_HAP1`).
+
+### Name collisions
+
+If two sequences would end up with the same output name (e.g. a scaffold that keeps
+its name `SUPER_9` while another one is renamed to `SUPER_9`, an unmapped `SUPER_1A`
+next to a scaffold assigned to `chr_1A`, or two equal `renamed_to` values in a mapping
+table), the run stops with exit code 1 and lists each name with the sequences
+claiming it; no FASTA or chromosome list is written. In PAF mode `<prefix>.mapping.tsv`
+is already written with the proposed names: fix `renamed_to` there and rerun with
+`--mapping-table <prefix>.mapping.tsv` on the same FASTA (orientation is taken from the table).
 
 ## Options
 
