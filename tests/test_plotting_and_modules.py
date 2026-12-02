@@ -132,3 +132,23 @@ def test_cli_warns_without_matplotlib(paf_file, fasta_file, tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "matplotlib not installed" in result.stderr
+
+
+def test_cli_plot_only(paf_file, tmp_path):
+    """--plot-only needs no FASTA and writes only the PDF, named after the PAF."""
+    pytest.importorskip("matplotlib")
+    result = subprocess.run(
+        [sys.executable, "-m", "rename_and_orient.cli", "--plot-only",
+         "--paf", str(paf_file), "--output-dir", str(tmp_path)],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert [p.name for p in tmp_path.iterdir()] == [f"{paf_file.stem}.alignments_overview.pdf"]
+
+    nothing = subprocess.run(
+        [sys.executable, "-m", "rename_and_orient.cli", "--plot-only",
+         "--paf", str(paf_file), "--output-dir", str(tmp_path / "x"), "-q", "NOPE_"],
+        capture_output=True, text=True,
+    )
+    assert nothing.returncode == 1
+    assert "No alignments to plot" in nothing.stderr

@@ -386,6 +386,19 @@ class TestResolveChromosomeAssignments:
         assert super_w.new_name == "SUPER_W"  # Keeps original suffix
         assert super_w.is_sex_chromosome
 
+    def test_resolve_named_target_loser_keeps_name(self):
+        """Two queries on chr_1A: the longer alignment takes 1A, the other keeps its name."""
+        fasta = {"SUPER_1": "A", "SUPER_2": "A"}
+        mappings = [
+            ChromosomeMapping("SUPER_1", 8, "chr_1A", 3, 0.4, 3, 0, False, "chr_"),
+            ChromosomeMapping("SUPER_2", 8, "chr_1A", 8, 1.0, 0, 8, True, "chr_"),
+        ]
+
+        assignments = resolve_chromosome_assignments(mappings, fasta, "SUPER_", "SUPER_")
+
+        names = {a.original_name: (a.new_name, a.new_suffix) for a in assignments}
+        assert names == {"SUPER_2": ("SUPER_1A", "1A"), "SUPER_1": ("SUPER_1", "1")}
+
     def test_resolve_hap_autosomes(self):
         """HAP-suffixed autosomes are renamed correctly; _HAPJ is preserved in new_name."""
         fasta = {
@@ -1020,15 +1033,15 @@ class TestOrientationByCorrelation:
         assert needs_reverse_complement_by_correlation(recs, recs[0].target_length) is True
 
 
-def test_sort_assignments_non_numeric_suffix_after_numeric():
-    """Regression: SUPER_1A / SUPER_MT used to crash with int('1A')."""
+def test_sort_assignments_natural_order():
+    """Natural order (1A before 10); SUPER_1A / SUPER_MT used to crash with int('1A')."""
     def mk(s):
         return FinalChromosomeAssignment(
             original_name=f"o{s}", new_name=f"SUPER_{s}", new_suffix=s,
             needs_reverse_complement=False, is_sex_chromosome=(s == "X"),
         )
     out = sort_assignments_for_output([mk(s) for s in ["X", "MT", "10", "1A", "2", "1"]])
-    assert [a.new_suffix for a in out] == ["1", "2", "10", "1A", "MT", "X"]
+    assert [a.new_suffix for a in out] == ["1", "1A", "2", "10", "MT", "X"]
 
 
 def test_mapping_table_suffix_non_numeric(tmp_path):

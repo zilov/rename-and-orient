@@ -62,28 +62,9 @@ def parse_unloc_name(name: str) -> tuple[str, int]:
     return parent, unloc_num
 
 
-def natural_sort_key(name: str, prefix: str = "SUPER_") -> tuple[int, int | float | str]:
-    """Generate a sort key for natural sorting of chromosome names.
-
-    Sorts autosomes numerically (1, 2, ... 10, 11, ...)
-    and sex chromosomes alphabetically after autosomes.
-
-    Args:
-        name: Chromosome name (e.g., "SUPER_1", "SUPER_W")
-        prefix: Prefix to strip (default "SUPER_")
-
-    Returns:
-        Tuple for sorting: (is_sex_chr, numeric_or_alpha_key)
-    """
-    suffix = extract_chromosome_suffix(name, prefix)
-
-    if is_sex_chromosome_suffix(suffix):
-        return (1, suffix)
-    else:
-        try:
-            return (0, int(suffix))
-        except ValueError:
-            return (0, float('inf'))
+def _natural_key(name: str) -> list[object]:
+    """Sort key that orders embedded integers numerically (chr_2 before chr_10)."""
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
 
 
 def _unloc_output_name(

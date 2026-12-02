@@ -143,6 +143,31 @@ def filter_paf_records(
     return filtered, target_prefix
 
 
+def load_paf(
+    paf_path: Path, query_chromosome_prefix: str, target_prefix: str | None = None
+) -> tuple[list[PAFRecord], list[PAFRecord], str]:
+    """Parse a PAF and keep query-chromosome -> reference-chromosome records, logging progress.
+
+    Args:
+        paf_path: Path to the PAF file.
+        query_chromosome_prefix: Required prefix for query names.
+        target_prefix: Required prefix for target names (auto-detected if None).
+
+    Returns:
+        Tuple of (all records, filtered records, target prefix).
+    """
+    logger.info("Parsing PAF file: %s", paf_path)
+    records = parse_paf(paf_path)
+    logger.info("Found %d alignment records", len(records))
+    filtered, detected = filter_paf_records(records, query_chromosome_prefix, target_prefix)
+    label = "provided" if target_prefix else "auto-detected"
+    logger.info("Reference prefix (%s): '%s'", label, detected)
+    logger.info(
+        "After filtering (%s* -> %s*): %d records", query_chromosome_prefix, detected, len(filtered)
+    )
+    return records, filtered, detected
+
+
 def validate_paf_fasta_consistency(
     paf_records: list[PAFRecord],
     fasta_sequences: Collection[str],

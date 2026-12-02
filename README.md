@@ -10,8 +10,10 @@ Developed for genome curation workflows in the [Darwin Tree of Life](https://www
 - Reverse-complements chromosomes to match reference orientation (Pearson correlation method)
 - Handles sex chromosomes (W, Z, X, Y, Z1/Z2, etc.), unlocalized contigs (`_unloc_`), and HAP-suffixed scaffolds
 - Resolves assignment conflicts (multiple query chromosomes mapping to the same target)
+- Non-numeric reference names (`chr_1A`, `chr_7A`, ...): the scaffold with the longest alignment gets the reference name (`SUPER_1A`); other scaffolds on the same target keep their own names, with a warning
+- Refuses to write output when two sequences would get the same name (see [Name collisions](#name-collisions))
 - `--mapping-table` mode: rename a second haplotype using the mapping produced from the first (no re-alignment needed)
-- Optional alignment scatter plots (`--plot-alignments`, requires matplotlib)
+- Optional alignment scatter plots (`--plot-alignments`, requires matplotlib); `--plot-only` draws them from a PAF alone
 
 ## Installation
 
@@ -69,11 +71,32 @@ and the `_HAPn` tag is preserved in the output even for scaffolds that are not
 in the table (`SUPER_1_HAP1` stays `SUPER_1_HAP1`, its unlocs become
 `SUPER_21_unloc_1_HAP1`).
 
+### Plot-only mode
+
+```bash
+rename-and-orient --plot-only --paf hap1_vs_reference.paf --min-coverage 0.1 \
+  --output-dir results/ --output-prefix ilMysSpe1_FastGA
+```
+
+Writes only `<prefix>.alignments_overview.pdf` (default prefix: the PAF file name) and prints the
+mapping summary; `--fasta` is not needed and no FASTA/CSV/TSV is written. Exits 1 when no PDF could
+be written (matplotlib missing or nothing to plot).
+
+### Name collisions
+
+If two sequences would end up with the same output name (e.g. a scaffold that keeps
+its name `SUPER_9` while another one is renamed to `SUPER_9`, an unmapped `SUPER_1A`
+next to a scaffold assigned to `chr_1A`, or two equal `renamed_to` values in a mapping
+table), the run stops with exit code 1 and lists each name with the sequences
+claiming it; no FASTA or chromosome list is written. In PAF mode `<prefix>.mapping.tsv`
+is already written with the proposed names: fix `renamed_to` there and rerun with
+`--mapping-table <prefix>.mapping.tsv` on the same FASTA (orientation is taken from the table).
+
 ## Options
 
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
-| `--fasta` | `-f` | required | Input FASTA (gzip supported; a `.gz` input is decompressed once to a temporary file in `$TMPDIR`, removed on exit) |
+| `--fasta` | `-f` | required** | Input FASTA (gzip supported; a `.gz` input is decompressed once to a temporary file in `$TMPDIR`, removed on exit) |
 | `--paf` | `-p` | required* | PAF alignment file |
 | `--mapping-table` | `-mt` | required* | Pre-built mapping TSV (mutually exclusive with `--paf`) |
 | `--output-dir` | `-d` | `./rename_and_orient` | Output directory |
@@ -83,9 +106,12 @@ in the table (`SUPER_1_HAP1` stays `SUPER_1_HAP1`, its unlocs become
 | `--output-chromosome-prefix` | `-x` | `SUPER_` | Prefix for output chromosome names |
 | `--reference-chromosome-prefix` | `-r` | auto | Reference chromosome prefix in PAF |
 | `--plot-alignments` | `-P` | off | Write `<prefix>.alignments_overview.pdf`: before/after grids of all alignments (requires matplotlib) |
+| `--plot-only` | | off | Only write the overview PDF from `--paf`; no `--fasta` needed |
 | `--verbose` | | off | Show debug messages on stderr |
 | `--quiet` | | off | Show only warnings and errors on stderr (mutually exclusive with `--verbose`) |
 | `--log-file` | | none | Also write all messages (debug level, timestamped) to this file |
+
+\* exactly one of `--paf` / `--mapping-table`. \*\* not needed with `--plot-only`.
 
 Progress messages and warnings are logged to stderr; the result tables (mapping summary and final chromosome assignments) are printed to stdout and are not affected by `--quiet`.
 
